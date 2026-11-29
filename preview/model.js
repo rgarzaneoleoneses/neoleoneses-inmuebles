@@ -11,7 +11,7 @@ function createReview(initial, towns) {
   }
   const accounts = () => Object.values(data.accounts);
   const current = () => accounts().find(a=>a.email===data.current);
-  const list = () => [initial,...data.items];
+  const list = () => [...data.items,...initial];
   const get = id => list().find(item=>item.id===id && item.state==='publicado');
   function phone(value){
     const s=String(value||'').replace(/[ ()+-]/g,'');
@@ -20,6 +20,7 @@ function createReview(initial, towns) {
   }
   let pendingEmail='';
   return {towns,
+    published:()=>list().filter(item=>item.state==='publicado'),
     photo:(id,index)=>get(id)?.photos[index],
     inbox:()=>data.leads.filter(x=>x.owner===data.current),
     async api(op,body={},extra={}){
@@ -35,7 +36,7 @@ function createReview(initial, towns) {
       if(op==='catalog')return list().filter(x=>x.state==='publicado').slice(extra.offset,Number(extra.offset)+24);
       if(op==='listing'||op==='lead'){
         const item=get(extra.id);if(!item)throw Error('Esta propiedad ya no está disponible.');
-        const owner=item===initial?initial.advertiser:data.accounts[item.owner];
+        const owner=item.advertiser||data.accounts[item.owner];
         if(op==='listing')return {...item,count:item.photos.length,name:owner.name};
         if(!body.consent||body.name.trim().length<2)throw Error('Completa el nombre y la autorización.');
         const visitorPhone=phone(body.phone);

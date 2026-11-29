@@ -7,9 +7,10 @@ const catalogRoute = '?pantalla=catalogo';
 const home = read('index.html').toString()
   .replaceAll('/portal/preview.html',catalogRoute)
   .replace("fetch('/municipios-nl.json')","Promise.resolve(new Response("+JSON.stringify(read('municipios-nl.json').toString())+"))")
-  .replace(/"\/photos\/([\w-]+\.jpg)"/g, (_,file)=>JSON.stringify('data:image/jpeg;base64,'+read('photos/'+file).toString('base64')));
+  .replace('<script src="/preview/model.js"></script>',()=>'<script>'+read('preview/model.js')+'</script>')
+  .replace('<script src="/preview/home-data.js"></script>',()=>'<script>'+read('preview/home-data.js').toString().replace(/"(\/(?:preview|inmuebles)\/[^"]+\.webp)"/g,(_,path)=>JSON.stringify('data:image/webp;base64,'+read(path.slice(1)).toString('base64')))+'</script>');
 const catalog = read('portal/preview.html').toString()
-  .replace('class="logo" href="#"','class="logo" aria-label="Volver a la portada de Neoleoneses" href="?"')
+  .replace('class="logo" href="/"','class="logo" aria-label="Volver a la portada de Neoleoneses" href="?"')
   .replace('<nav>','<nav><a href="?">Mapa</a> ');
 const pack = value=>JSON.stringify(value).replaceAll('<','\\u003c');
 const bootstrap = 'const view=new URLSearchParams(location.search).get("pantalla");'+

@@ -1,3 +1,4 @@
+import './review.js';
 import {cpSync,mkdirSync,rmSync} from 'node:fs';
 rmSync('dist',{recursive:true,force:true});mkdirSync('dist');
-for(const path of ['index.html','municipios-nl.json','photos','portal','inmuebles'])cpSync(path,'dist/'+path,{recursive:true});
+for(const path of ['index.html','municipios-nl.json','preview','portal','inmuebles'])cpSync(path,'dist/'+path,{recursive:true});

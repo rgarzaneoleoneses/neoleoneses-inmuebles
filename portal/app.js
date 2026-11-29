@@ -1,11 +1,12 @@
 const el=id=>document.getElementById(id);
-const params=new URLSearchParams(location.search);
-const listingId=params.get('id');
+const review=window.portalReview;
+let listingId;
 const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2});
 let editing=null, accountEmail='', offset=0, action, contact, busy=false;
-const requestId=crypto.randomUUID();
+let requestId=crypto.randomUUID();
 function url(op,extra={}){return '/api/portal?'+new URLSearchParams({op,...extra});}
 async function api(op,body,extra){
+  if(review)return review.api(op,body,extra);
   const response=await fetch(url(op,extra),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await response.json();
   if(!response.ok)throw Object.assign(new Error(data.error||'No se pudo completar.'),{status:response.status});
@@ -13,7 +14,7 @@ async function api(op,body,extra){
 }
 function notice(s){el('notice').textContent=s;}
 function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
-function link(label,href){const a=node('a',label);a.href=href;return a;}
+function link(label,href){const a=node('a',label);a.href=review&&href.startsWith('?')?'#'+href.slice(1):href;return a;}
 function fields(form){return Object.fromEntries(new FormData(form));}
 function show(id,on=true){el(id).hidden=!on;}
 async function perform(fn){
@@ -23,7 +24,7 @@ async function perform(fn){
   finally{busy=false;}
 }
 function submit(id,fn){el(id).onsubmit=e=>{e.preventDefault();perform(()=>fn(e))};}
-function picture(id,index){const img=document.createElement('img');img.alt='Foto '+(index+1)+' de la propiedad';img.loading=index?'lazy':'eager';img.src=url('photo',{id,photo:index});return img;}
+function picture(id,index){const img=document.createElement('img');img.alt='Foto '+(index+1)+' de la propiedad';img.loading=index?'lazy':'eager';img.src=review?review.photo(id,index):url('photo',{id,photo:index});return img;}
 async function catalog(){
   const rows=await api('catalog',undefined,{offset});show('more',rows.length===24);
   if(!rows.length&&!offset)el('cards').textContent='Aún no hay propiedades publicadas.';
@@ -42,7 +43,14 @@ async function ficha(){
   for(let i=0;i<l.count;i++)el('photos').append(picture(l.id,i));
   show('listing');
 }
+function leadPreview(l){
+  const box=node('div','');box.className='lead-preview';box.append(node('strong','Vista previa del correo al anunciante'),node('p','Para: '+l.to+'\nPropiedad: '+l.title+' · '+l.ref+'\nNombre: '+l.name+'\nCelular: +'+l.phone+(l.email?'\nCorreo: '+l.email:'')));return box;
+}
 function reveal(){
+  if(review){
+    el('result').replaceChildren(node('strong',action==='telefono'?contact.phone:'Mensaje que el visitante enviaría por WhatsApp'),node('p',action==='telefono'?'':contact.message),leadPreview(contact.lead));
+    show('lead',false);return;
+  }
   const a=action==='whatsapp'?link('Abrir WhatsApp y enviar mi mensaje',contact.whatsapp):link('+'+contact.phone,'tel:+'+contact.phone);
   a.className='action';el('result').replaceChildren(a);show('lead',false);a.focus();
 }
@@ -57,7 +65,7 @@ submit('lead',async()=>{
   reveal();
 });
 submit('access',async()=>{
-  accountEmail=el('access').elements.email.value;await api('code',{email:accountEmail});show('login');notice('Revisa tu correo para continuar.');el('login').elements.code.focus();
+  accountEmail=el('access').elements.email.value;await api('code',{email:accountEmail});show('login');notice(review?'Código de muestra: 12345678. Escríbelo para entrar.':'Revisa tu correo para continuar.');el('login').elements.code.focus();
 });
 submit('login',async()=>{
   await api('login',{email:accountEmail,code:el('login').elements.code.value});await dashboard();
@@ -66,7 +74,12 @@ async function dashboard(){
   const a=await api('me');
   show('account');show('dashboard');show('access',false);show('login',false);
   for(const key of ['name','kind','phone'])el('profile').elements[key].value=a[key];
-  el('verification').textContent=a.verified?'WhatsApp verificado.':a.phone?'WhatsApp pendiente de verificación por el equipo del portal. Puedes guardar borradores.':'Registra el WhatsApp donde recibirás las consultas.';
+  el('verification').textContent=a.verified?(review?'WhatsApp de prueba guardado.':'WhatsApp verificado.'):a.phone?'WhatsApp pendiente de verificación por el equipo del portal. Puedes guardar borradores.':'Registra el WhatsApp donde recibirás las consultas.';
+  if(review){
+    let inbox=el('reviewInbox');
+    if(!inbox){inbox=node('section','');inbox.id='reviewInbox';el('dashboard').append(inbox);}
+    const leads=review.inbox();inbox.replaceChildren(node('h2','Consultas recibidas'),...(leads.length?leads.map(leadPreview):[node('p','Todavía no hay consultas para esta cuenta.')]));
+  }
   const list=await api('mine');el('mine').replaceChildren();
   for(const item of list){
     const row=node('div','');row.className='card';
@@ -77,7 +90,7 @@ async function dashboard(){
   }
 }
 submit('profile',async()=>{await api('profile',fields(el('profile')));await dashboard();notice('Perfil guardado.');});
-el('logout').onclick=()=>perform(async()=>{await api('logout',{});location.reload();});
+el('logout').onclick=()=>perform(async()=>{await api('logout',{});if(review)await route();else location.reload();});
 function editor(item){
   editing=item;const form=el('editor');form.reset();
   if(item)for(const [key,value] of Object.entries(item.details))form.elements[key].value=value;
@@ -98,11 +111,21 @@ submit('editor',async e=>{
   await api('save',{...data,id:editing?.id,revision:editing?.revision,state:e.submitter?.value||'borrador'});
   show('editor',false);await dashboard();notice('Anuncio guardado.');
 });
-perform(async()=>{
+async function route(){
+  const params=new URLSearchParams(review?location.hash.slice(1):location.search);
+  listingId=params.get('id');contact=null;action=null;offset=0;editing=null;requestId=crypto.randomUUID();
+  for(const id of ['catalog','account','dashboard','listing','login','editor','lead'])show(id,false);
+  for(const id of ['photos','result','cards'])el(id).replaceChildren();
+  el('lead').reset();show('access');notice('');
   if(listingId)return ficha();
   if(params.get('vista')==='cuenta'){
-    show('account');const r=await fetch('/municipios-nl.json');
-    for(const t of (await r.json()).sort((a,b)=>a.name.localeCompare(b.name,'es')))el('editor').elements.town.add(new Option(t.name,t.name));
+    show('account');
+    if(el('editor').elements.town.length===1){
+      const names=review?review.towns:(await (await fetch('/municipios-nl.json')).json()).map(t=>t.name);
+      for(const name of [...names].sort((a,b)=>a.localeCompare(b,'es')))el('editor').elements.town.add(new Option(name,name));
+    }
     try{await dashboard();}catch(e){if(e.status!==401)throw e;}
   }else{show('catalog');await catalog();}
-});
+}
+if(review)window.addEventListener('hashchange',()=>route().catch(e=>notice(e.message)));
+route().catch(e=>notice(e.message));

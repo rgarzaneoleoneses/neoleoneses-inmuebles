@@ -1,5 +1,6 @@
 const el=id=>document.getElementById(id);
 const review=window.portalReview;
+const reviewSearch=review && createSearch(review);
 let listingId;
 const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2});
 let editing=null, accountEmail='', offset=0, action, contact, busy=false;
@@ -125,7 +126,7 @@ async function route(){
       for(const name of [...names].sort((a,b)=>a.localeCompare(b,'es')))el('editor').elements.town.add(new Option(name,name));
     }
     try{await dashboard();}catch(e){if(e.status!==401)throw e;}
-  }else{show('catalog');await catalog();}
+  }else{show('catalog');if(reviewSearch)reviewSearch();else await catalog();}
 }
 if(review)window.addEventListener('hashchange',()=>route().catch(e=>notice(e.message)));
 route().catch(e=>notice(e.message));

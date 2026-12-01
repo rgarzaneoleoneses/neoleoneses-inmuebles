@@ -26,6 +26,10 @@ test('dos cuentas, publicación, consentimiento, entrega y retiro',async t=>{
  const img=await sharp({create:{width:3,height:3,channels:3,background:'blue'}}).png().toBuffer();
  const data={title:'Anuncio de prueba',operation:'Venta',type:'Casa',town:'Santiago',area:'Zona de prueba',description:'Datos ficticios',price:100,photos:['data:image/png;base64,'+img.toString('base64')]};
  const {id}=await app({op:'save',token,body:{...data,state:'borrador'}});
+ const owned=await app({op:'minePhotos',token,id});
+ assert.equal(owned.length,1);assert.match(owned[0],/^data:image\/webp;base64,/);
+ await assert.rejects(app({op:'minePhotos',token:other,id}),{status:404});
+ await assert.rejects(app({op:'minePhotos',id}),{status:401});
  assert.deepEqual(await app({op:'catalog'}),[]);
  const update={...data,id,revision:1,state:'publicado'};
  await assert.rejects(app({op:'save',token,body:update}));
@@ -36,6 +40,12 @@ test('dos cuentas, publicación, consentimiento, entrega y retiro',async t=>{
  assert.equal((await app({op:'catalog'})).length,1);
  const publicPage=await app({op:'listing',id});assert.ok(!publicPage.email&&!publicPage.phone);
  assert.ok((await app({op:'photo',id,photo:'0'})).image);
+ const red=await sharp({create:{width:3,height:3,channels:3,background:'red'}}).png().toBuffer();
+ await app({op:'save',token,body:{...update,revision:2,photos:['data:image/png;base64,'+red.toString('base64'),...owned],state:'publicado'}});
+ const ordered=await app({op:'minePhotos',token,id});
+ assert.equal(ordered.length,2);
+ assert.equal((await app({op:'photo',id,photo:'0'})).image,ordered[0].split(',')[1]);
+ assert.equal((await app({op:'photo',id,photo:'1'})).image,ordered[1].split(',')[1]);
  const lead={name:'Visitante de prueba',phone:'8100000003',request:randomUUID(),action:'whatsapp',consent:true};
  for(const invalid of [{name:''},{phone:'123'},{email:'invalido'},{consent:false}])await assert.rejects(app({op:'lead',id,body:{...lead,...invalid}}));
  unavailable=true;
@@ -44,7 +54,7 @@ test('dos cuentas, publicación, consentimiento, entrega y retiro',async t=>{
  const messages=inbox.filter(m=>m.subject.includes('Consulta'));assert.equal(messages.length,1);assert.equal(messages[0].to,'a@example.invalid');assert.match(messages[0].text,/Visitante de prueba/);
  const tel=await app({op:'lead',id,body:{...lead,action:'telefono',request:randomUUID(),email:'visitante@example.invalid'}});
  assert.equal(tel.phone,'528100000001');assert.match(inbox.at(-1).text,/visitante@example.invalid/);
- await app({op:'save',token,body:{...update,revision:2,state:'retirado'}});
+ await app({op:'save',token,body:{...update,revision:3,state:'retirado'}});
  assert.deepEqual(await app({op:'catalog'}),[]);
  await assert.rejects(app({op:'listing',id}),{status:404});await assert.rejects(app({op:'lead',id,body:lead}),{status:404});
 });

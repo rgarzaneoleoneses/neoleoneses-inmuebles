@@ -54,6 +54,11 @@ function createReview(initial, towns) {
         persist(next);return {};
       }
       if(op==='mine')return data.items.filter(i=>i.owner===a.email);
+      if(op==='minePhotos'){
+        const item=data.items.find(i=>i.id===extra.id&&i.owner===a.email);
+        if(!item)throw Object.assign(Error('Anuncio no disponible para esta cuenta.'),{status:404});
+        return item.photos;
+      }
       if(op==='save'){
         const next=structuredClone(data);
         const prior=next.items.find(i=>i.id===body.id);

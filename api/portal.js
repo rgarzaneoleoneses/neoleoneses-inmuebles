@@ -1,5 +1,5 @@
 import {production} from '../server/runtime.js';
-const reads=new Set(['me','mine','catalog','listing','photo','retry']);
+const reads=new Set(['me','mine','minePhotos','catalog','listing','photo','retry']);
 export const handlerFor = (getService) => async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('X-Content-Type-Options','nosniff');

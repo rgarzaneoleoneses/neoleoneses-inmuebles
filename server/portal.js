@@ -117,6 +117,12 @@ export function service({db,mail,secret}) {
       return {ok:true};
     }
     if(op==='mine')return (await query('SELECT id,state,details,revision FROM listings WHERE owner=$1 ORDER BY id',[a.id])).rows;
+    if(op==='minePhotos'){
+      need(uuid(id),'Anuncio inválido.');
+      const {rows:[item]}=await query('SELECT photos FROM listings WHERE id=$1 AND owner=$2',[id,a.id]);
+      need(item,'Anuncio no disponible para esta cuenta.',404);
+      return item.photos.map(image=>'data:image/webp;base64,'+image);
+    }
     if(op==='save'){
       const title=field(body.title,120),town=field(body.town,80),area=field(body.area,100),description=field(body.description,3000);
       const price=Number(body.price), state=body.state;

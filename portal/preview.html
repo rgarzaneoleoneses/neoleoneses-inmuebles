@@ -304,8 +304,10 @@ async function photo(file){
 }
 el('editor').elements.pictures.onchange=()=>perform(async()=>{
   const input=el('editor').elements.pictures,files=[...input.files];
-  if(stagedPhotos.length+files.length>6)throw Error('Elige hasta seis fotos en total. Quita una antes de agregar otra.');
-  const added=[];try{for(const file of files)added.push(await photo(file));stagedPhotos.push(...added);renderPhotoOrder();}
+  const added=[];try{
+    if(stagedPhotos.length+files.length>6)throw Error('Elige hasta seis fotos en total. Quita una antes de agregar otra.');
+    for(const file of files)added.push(await photo(file));stagedPhotos.push(...added);renderPhotoOrder();
+  }
   finally{input.value='';}
 });
 function listingData(){const data=fields(el('editor'));delete data.pictures;return data;}

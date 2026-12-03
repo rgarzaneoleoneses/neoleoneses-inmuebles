@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS codes (email text PRIMARY KEY, hash text NOT NULL, ex
 CREATE TABLE IF NOT EXISTS sessions (hash text PRIMARY KEY, owner uuid NOT NULL REFERENCES accounts, expires timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS limits (bucket text PRIMARY KEY, count integer NOT NULL, expires timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS listings (
- id uuid PRIMARY KEY, owner uuid NOT NULL REFERENCES accounts, state text NOT NULL CHECK(state IN ('borrador','publicado','retirado')),
+ id uuid PRIMARY KEY, owner uuid NOT NULL REFERENCES accounts, state text NOT NULL CHECK(state IN ('borrador','publicado','pausado','vendido','rentado','retirado')),
  details jsonb NOT NULL, photos jsonb NOT NULL, revision integer NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS listings_owner ON listings(owner);

@@ -2,6 +2,8 @@
 
 Fuente del contrato: [Nocnok, Documentación Sitios Web v1.0.0](https://docs.google.com/document/d/1tU7_4T9I_WulpgPYDAiqoMlkwRZXEKCOe6kFaDlsOso/edit?tab=t.0). Dirección autorizó un piloto limitado con inventario de Rednorte en #7.
 
+El mapeo y los casos de selección, cambios y bajas para el preview C01 se documentan en [nocnok-mapeo-c01.md](nocnok-mapeo-c01.md).
+
 ## Estado de este candidato
 
 `server/nocnok-client.mjs` sólo implementa lectura de páginas publicadas y detalle por código. `scripts/nocnok-preflight.mjs` comprueba una sola página de diez resultados sin imprimir códigos, títulos, fotos, domicilios ni contactos. No hay ruta HTTP pública, sincronización, escritura, llamada al endpoint de contactos ni despliegue productivo de la integración. Este módulo tampoco se importa desde el navegador.

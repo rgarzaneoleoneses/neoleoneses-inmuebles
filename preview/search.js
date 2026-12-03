@@ -1,4 +1,9 @@
 // Search the complete published review inventory, including locally entered listings.
+function matchesSearch(d,f){
+  return (!f.op||d.operation===f.op)&&(!f.town||d.town===f.town)&&(!f.area||d.area===f.area)&&(!f.type||d.type===f.type)
+    &&(!f.beds||(d.beds!=null&&Number(d.beds)>=Number(f.beds)))
+    &&(!f.min||d.price>=Number(f.min))&&(!f.max||d.price<=Number(f.max));
+}
 function createSearch(review){
   const form=el('searchForm'),chosen=new Set();
   let rows=[],applied={},sort='';
@@ -18,7 +23,7 @@ function createSearch(review){
     options('town',rows.map(r=>r.details.town),'Todos',applied.town);
     areas(form.elements.town.value,applied.area);
     options('type',rows.map(r=>r.details.type),'Todos',applied.type);
-    for(const key of ['op','min','max'])form.elements[key].value=applied[key]||'';
+    for(const key of ['op','beds','min','max'])form.elements[key].value=applied[key]||'';
     el('order').value=sort;
   }
   const cost=d=>money.format(d.price)+' MXN'+(d.operation==='Renta'?' / mes':'');
@@ -31,14 +36,14 @@ function createSearch(review){
   }
   function render(){
     const f=applied;
-    const matches=rows.filter(({details:d})=>(!f.op||d.operation===f.op)&&(!f.town||d.town===f.town)&&(!f.area||d.area===f.area)&&(!f.type||d.type===f.type)&&(!f.min||d.price>=Number(f.min))&&(!f.max||d.price<=Number(f.max)));
+    const matches=rows.filter(({details:d})=>matchesSearch(d,f));
     if(sort)matches.sort((a,b)=>(a.details.price-b.details.price)*(sort==='desc'?-1:1));
     el('resultCount').textContent=matches.length+(matches.length===1?' inmueble':' inmuebles');el('cards').replaceChildren();
     if(!matches.length)el('cards').append(node('p','No hay coincidencias. Amplía tu presupuesto o limpia los filtros.'));
     for(const {id,details:d} of matches){
       const card=node('article','');card.className='search-card';
       const a=link('','?id='+encodeURIComponent(id));const copy=node('div','');copy.className='card-copy';
-      copy.append(node('p',d.operation+' · '+d.type),node('strong',cost(d)),node('h3',d.title),node('p',d.area+' · '+d.town));
+      copy.append(node('p',d.operation+' · '+d.type),node('strong',cost(d)),node('h3',d.title),node('p',d.area+' · '+d.town+(d.beds==null?'':' · '+d.beds+' rec.')));
       a.append(picture(id,0),copy);const label=node('label',''),cb=document.createElement('input');cb.type='checkbox';cb.value=id;
       cb.onchange=()=>{if(cb.checked)chosen.add(id);else chosen.delete(id);updateSelection();};
       label.append(cb,node('span','Comparar'));card.append(a,label);el('cards').append(card);

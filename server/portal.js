@@ -129,7 +129,9 @@ export function service({db,mail,secret}) {
       need(title.length>=2 && ['borrador','publicado','retirado'].includes(state),'Indica título y estado.');
       need(['Casa','Departamento','Terreno','Local','Oficina','Bodega'].includes(body.type)&&['Venta','Renta'].includes(body.operation),'Revisa tipo y operación.');
       need(Number.isFinite(price)&&price>=0 && (!town||towns.has(town)),'Revisa el municipio y precio.');
-      const details={title,town,area,description,price,type:body.type,operation:body.operation};
+      const beds=body.beds===undefined||body.beds===''||body.beds===null?null:Number(body.beds);
+      need(beds===null||(Number.isInteger(beds)&&beds>=0&&beds<=20),'Indica entre 0 y 20 recámaras, o deja el campo vacío.');
+      const details={title,town,area,description,price,type:body.type,operation:body.operation,beds};
       const images=body.photos===undefined?null:await photosOf(body.photos);
       return db.transaction(async tx=>{
         const {rows:[owner]}=await tx.query('SELECT verified FROM accounts WHERE id=$1 FOR UPDATE',[a.id]);

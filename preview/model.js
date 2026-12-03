@@ -38,7 +38,7 @@ function createReview(initial, towns) {
         const item=get(extra.id);if(!item)throw Error('Esta propiedad ya no está disponible.');
         const owner=item.advertiser||data.accounts[item.owner];
         if(op==='listing')return {...item,count:item.photos.length,name:owner.name};
-        if(!body.consent||body.name.trim().length<2)throw Error('Completa el nombre y la autorización.');
+        if(!body.consent||body.name.trim().length<2||!['telefono','whatsapp'].includes(body.action))throw Error('Completa el nombre y la autorización.');
         const visitorPhone=phone(body.phone);
         const lead={owner:item.owner,to:owner.email,ref:item.id,title:item.details.title,name:body.name.trim(),phone:visitorPhone,email:body.email.trim(),action:body.action,request:body.request};
         if(!data.leads.some(x=>x.request===lead.request))persist({...data,leads:[lead,...data.leads]});
@@ -65,9 +65,11 @@ function createReview(initial, towns) {
         if(body.id&&(!prior||prior.owner!==a.email))throw Error('Anuncio no disponible para esta cuenta.');
         const {title,town,area,description,type,operation}=body;
         const price=Number(body.price),photos=body.photos??prior?.photos??[];
+        const beds=body.beds===''||body.beds==null?null:Number(body.beds);
+        if(beds!==null&&(!Number.isInteger(beds)||beds<0||beds>20))throw Error('Indica entre 0 y 20 recámaras, o deja el campo vacío.');
         if(title.trim().length<2)throw Error('Escribe el título.');
         if(body.state==='publicado'&&(!a.verified||!town||!area.trim()||!description.trim()||!(price>0)||!photos.length))throw Error('Completa el perfil, municipio, colonia, precio, descripción y una foto antes de publicar.');
-        const item={id:prior?.id||crypto.randomUUID(),owner:a.email,details:{title,town,area,description,type,operation,price},photos,state:body.state,revision:(prior?.revision||0)+1};
+        const item={id:prior?.id||crypto.randomUUID(),owner:a.email,details:{title,town,area,description,type,operation,price,beds},photos,state:body.state,revision:(prior?.revision||0)+1};
         if(prior)next.items[next.items.indexOf(prior)]=item;else next.items.unshift(item);
         persist(next);return {id:item.id};
       }

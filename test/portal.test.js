@@ -24,7 +24,8 @@ test('dos cuentas, publicación, consentimiento, entrega y retiro',async t=>{
  }
  const token=await register('a@example.invalid','8100000001'),other=await register('b@example.invalid','8100000002');
  const img=await sharp({create:{width:3,height:3,channels:3,background:'blue'}}).png().toBuffer();
- const data={title:'Anuncio de prueba',operation:'Venta',type:'Casa',town:'Santiago',area:'Zona de prueba',description:'Datos ficticios',price:100,photos:['data:image/png;base64,'+img.toString('base64')]};
+ const data={title:'Anuncio de prueba',operation:'Venta',type:'Casa',town:'Santiago',area:'Zona de prueba',description:'Datos ficticios',price:100,beds:3,photos:['data:image/png;base64,'+img.toString('base64')]};
+ await assert.rejects(app({op:'save',token,body:{...data,beds:1.5,state:'borrador'}}));
  const {id}=await app({op:'save',token,body:{...data,state:'borrador'}});
  const owned=await app({op:'minePhotos',token,id});
  assert.equal(owned.length,1);assert.match(owned[0],/^data:image\/webp;base64,/);
@@ -38,7 +39,7 @@ test('dos cuentas, publicación, consentimiento, entrega y retiro',async t=>{
  await app({op:'save',token,body:update});
  await assert.rejects(app({op:'save',token,body:update}),{status:409});
  assert.equal((await app({op:'catalog'})).length,1);
- const publicPage=await app({op:'listing',id});assert.ok(!publicPage.email&&!publicPage.phone);
+ const publicPage=await app({op:'listing',id});assert.ok(!publicPage.email&&!publicPage.phone);assert.equal(publicPage.details.beds,3);
  assert.ok((await app({op:'photo',id,photo:'0'})).image);
  const red=await sharp({create:{width:3,height:3,channels:3,background:'red'}}).png().toBuffer();
  await app({op:'save',token,body:{...update,revision:2,photos:['data:image/png;base64,'+red.toString('base64'),...owned],state:'publicado'}});

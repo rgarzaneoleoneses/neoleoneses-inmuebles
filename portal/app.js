@@ -4,7 +4,7 @@ const reviewSearch=review && createSearch(review);
 let listingId;
 const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2});
 let editing=null, accountEmail='', offset=0, action, contact, busy=false, stagedPhotos=[], currentProfile;
-let requestId=crypto.randomUUID();
+let contacts={}, requestIds={};
 function url(op,extra={}){return '/api/portal?'+new URLSearchParams({op,...extra});}
 async function api(op,body,extra){
   if(review)return review.api(op,body,extra);
@@ -38,14 +38,14 @@ async function catalog(){
 el('more').onclick=()=>perform(catalog);
 async function ficha(){
   const l=await api('listing',undefined,{id:listingId});
-  el('title').textContent=l.details.title;el('place').textContent=[l.details.operation,l.details.type,l.details.area,l.details.town].join(' · ');
+  el('title').textContent=l.details.title;el('place').textContent=[l.details.operation,l.details.type,l.details.area,l.details.town,...(l.details.beds==null?[]:[l.details.beds+' recámaras'])].join(' · ');
   el('price').textContent=money.format(l.details.price)+' MXN'+(l.details.operation==='Renta'?' al mes':'');el('description').textContent=l.details.description;
   el('agency').textContent=l.name;el('recipient').textContent=l.name;
   for(let i=0;i<l.count;i++)el('photos').append(picture(l.id,i));
   show('listing');
 }
 function leadPreview(l){
-  const box=node('div','');box.className='lead-preview';box.append(node('strong','Vista previa del correo al anunciante'),node('p','Para: '+l.to+'\nPropiedad: '+l.title+' · '+l.ref+'\nNombre: '+l.name+'\nCelular: +'+l.phone+(l.email?'\nCorreo: '+l.email:'')));return box;
+  const box=node('div','');box.className='lead-preview';box.append(node('strong','Vista previa del correo al anunciante'),node('p','Para: '+l.to+'\nPropiedad: '+l.title+' · '+l.ref+'\nNombre: '+l.name+'\nCelular: +'+l.phone+(l.email?'\nCorreo: '+l.email:'')+'\nAcción: '+(l.action==='whatsapp'?'Enviar WhatsApp':'Ver teléfono')));return box;
 }
 function reveal(){
   if(review){
@@ -57,12 +57,16 @@ function reveal(){
 }
 for(const [id,channel] of [['wa','whatsapp'],['tel','telefono']])el(id).onclick=()=>{
   action=channel;
+  contact=contacts[channel]||null;
   if(contact)return reveal();
+  el('result').replaceChildren();
   show('lead');el('continue').textContent=channel==='telefono'?'Continuar para ver teléfono':'Continuar a WhatsApp';el('lead').elements.name.focus();
 };
 submit('lead',async()=>{
   const data=fields(el('lead'));
-  contact=await api('lead',{...data,consent:el('lead').elements.consent.checked,request:requestId,action},{id:listingId});
+  const request=requestIds[action] ||= crypto.randomUUID();
+  contact=await api('lead',{...data,consent:el('lead').elements.consent.checked,request,action},{id:listingId});
+  contacts[action]=contact;
   reveal();
 });
 submit('access',async()=>{
@@ -95,7 +99,7 @@ submit('profile',async()=>{await api('profile',fields(el('profile')));await dash
 el('logout').onclick=()=>perform(async()=>{await api('logout',{});if(review)await route();else location.reload();});
 async function editor(item){
   editing=item;const form=el('editor');form.reset();stagedPhotos=[];
-  if(item)for(const [key,value] of Object.entries(item.details))form.elements[key].value=value;
+  if(item)for(const [key,value] of Object.entries(item.details))if(form.elements[key])form.elements[key].value=value??'';
   if(item)stagedPhotos=await api('minePhotos',undefined,{id:item.id});
   show('publishPreview',false);show('editor');renderPhotoOrder();form.elements.title.focus();
 }
@@ -143,7 +147,7 @@ el('previewListing').onclick=()=>perform(async()=>{
   if(!currentProfile?.verified||!d.town||!d.area.trim()||!d.description.trim()||!(Number(d.price)>0)||!stagedPhotos.length)
     throw Error('Para publicar verifica tu WhatsApp y completa municipio, colonia, precio, descripción y una foto.');
   el('previewTitle').textContent=d.title;el('previewPrice').textContent=money.format(Number(d.price));
-  el('previewPlace').textContent=[d.operation,d.type,d.area,d.town].join(' · ');
+  el('previewPlace').textContent=[d.operation,d.type,d.area,d.town,...(d.beds===''?[]:[d.beds+' recámaras'])].join(' · ');
   el('previewDescription').textContent=d.description;el('previewAdvertiser').textContent='Anunciante: '+currentProfile.name;
   el('previewPhotos').replaceChildren(...stagedPhotos.map((src,i)=>{const img=document.createElement('img');img.src=src;img.alt='Foto '+(i+1);return img;}));
   show('editor',false);show('publishPreview');el('publishPreview').scrollIntoView({block:'start'});
@@ -152,7 +156,7 @@ el('backEditor').onclick=()=>{show('publishPreview',false);show('editor');};
 el('confirmPublish').onclick=()=>perform(()=>saveEditor('publicado'));
 async function route(){
   const params=new URLSearchParams(review?location.hash.slice(1):location.search);
-  listingId=params.get('id');contact=null;action=null;offset=0;editing=null;requestId=crypto.randomUUID();
+  listingId=params.get('id');contact=null;contacts={};requestIds={};action=null;offset=0;editing=null;
   for(const id of ['catalog','account','dashboard','listing','login','editor','lead','publishPreview'])show(id,false);
   for(const id of ['photos','result','cards'])el(id).replaceChildren();
   el('lead').reset();show('access');notice('');

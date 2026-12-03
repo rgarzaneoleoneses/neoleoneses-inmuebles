@@ -23,7 +23,7 @@
 <div id="dashboard" hidden><form id="profile"><h2>Perfil del anunciante</h2><label>Tipo de cuenta<select name="kind"><option>Asesor</option><option>Inmobiliaria</option></select></label><label>Nombre público<input required name="name" maxlength="100"></label><label>WhatsApp de atención<input required type="tel" name="phone"></label><p id="verification"></p><button>Guardar perfil</button></form>
 <h2>Mis inmuebles</h2><div id="mine"></div><button id="new">Crear anuncio gratuito</button> <button class="quiet" id="logout">Salir</button>
 <form id="editor" hidden><h2>Datos del inmueble</h2><label>Título<input required maxlength="120" name="title"></label><div class="pair"><label>Tipo<select name="type"><option>Casa</option><option>Departamento</option><option>Terreno</option><option>Local</option><option>Oficina</option><option>Bodega</option></select></label><label>Operación<select name="operation"><option>Venta</option><option>Renta</option></select></label></div>
-<label>Municipio<select name="town"><option value="">Seleccionar municipio</option></select></label><label>Colonia<input maxlength="100" name="area"></label><label>Precio en MXN<input type="number" min="0" step=".01" name="price"></label><label>Recámaras (si aplica)<input type="number" min="0" max="20" step="1" name="beds" placeholder="Sin dato"></label><label>Descripción<textarea name="description" maxlength="3000"></textarea></label><label>Fotos (hasta seis)<input type="file" name="pictures" multiple accept="image/jpeg,image/png,image/webp"></label><p class="hint">Agrega hasta seis fotos. Usa las flechas para elegir la portada y ajustar el orden.</p><div id="photoOrder" class="photo-order" aria-live="polite"></div><div class="actions"><button type="submit" value="borrador">Guardar borrador</button><button type="button" id="previewListing">Vista previa antes de publicar</button><button type="submit" value="retirado" class="quiet">Retirar</button></div></form>
+<label>Municipio<select name="town"><option value="">Seleccionar municipio</option></select></label><label>Colonia<input maxlength="100" name="area"></label><label>Precio en MXN<input type="number" min="0" step=".01" name="price"></label><label>Recámaras (si aplica)<input type="number" min="0" max="20" step="1" name="beds" placeholder="Sin dato"></label><label>Descripción<textarea name="description" maxlength="3000"></textarea></label><label>Fotos (hasta seis)<input type="file" name="pictures" multiple accept="image/jpeg,image/png,image/webp"></label><p class="hint">Agrega hasta seis fotos. Usa las flechas para elegir la portada y ajustar el orden.</p><div id="photoOrder" class="photo-order" aria-live="polite"></div><div class="actions"><button type="submit" value="borrador">Guardar borrador</button><button type="button" id="previewListing">Vista previa antes de publicar</button></div></form>
 <section id="publishPreview" hidden aria-label="Vista previa del anuncio"><p class="preview-tag">VISTA PREVIA · Aún no se ha publicado</p><h2 id="previewTitle"></h2><strong id="previewPrice"></strong><p id="previewPlace"></p><div id="previewPhotos" class="preview-photos"></div><p id="previewDescription"></p><p id="previewAdvertiser"></p><p class="hint">Así se mostrará tu inmueble. El contacto estará disponible al publicarlo.</p><div class="actions"><button id="confirmPublish" type="button">Confirmar y publicar gratis</button><button id="backEditor" type="button" class="quiet">Volver a editar</button></div></section></div></section>
 <section id="listing" hidden><a id="backSearch" href="#">Volver a resultados</a><p id="place"></p><h1 id="title"></h1><h2 id="price"></h2><div id="photos"></div><p id="description"></p><h2 id="agency"></h2><div class="actions"><button id="wa">Enviar WhatsApp</button><button id="tel" class="quiet">Ver teléfono</button></div>
 <form id="lead" hidden><h2>Datos de contacto</h2><label>Nombre<input name="name" autocomplete="name" required minlength="2" maxlength="100"></label><label>Celular<input type="tel" name="phone" autocomplete="tel" required></label><label>Correo (opcional)<input name="email" autocomplete="email" type="email"></label><label class="check"><input name="consent" type="checkbox" required><span>Autorizo compartir estos datos con <strong id="recipient"></strong> para que atienda mi consulta sobre esta propiedad.</span></label><button id="continue">Continuar</button></form><p id="result" aria-live="polite"></p></section></main><script>// This adapter is included only in the standalone review page.
@@ -40,7 +40,10 @@ function createReview(initial, towns) {
   const accounts = () => Object.values(data.accounts);
   const current = () => accounts().find(a=>a.email===data.current);
   const list = () => [...data.items,...initial];
-  const get = id => list().find(item=>item.id===id && item.state==='publicado');
+  const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const availability=operation=>{const confirmedAt=today(),days=operation==='Renta'?30:90;const date=n=>new Date(Date.parse(confirmedAt+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);return {confirmedAt,dueDate:date(days),pauseDate:date(days+1)};};
+  const stateOf=item=>item.state==='publicado'&&item.details.pauseDate&&item.details.pauseDate<=today()?'pausado':item.state;
+  const get = id => list().find(item=>item.id===id && stateOf(item)==='publicado');
   function phone(value){
     const s=String(value||'').replace(/[ ()+-]/g,'');
     if(!/^(52)?\d{10}$/.test(s))throw Error('Escribe un celular mexicano de 10 dígitos.');
@@ -48,7 +51,7 @@ function createReview(initial, towns) {
   }
   let pendingEmail='';
   return {towns,
-    published:()=>list().filter(item=>item.state==='publicado'),
+    published:()=>list().filter(item=>stateOf(item)==='publicado'),
     photo:(id,index)=>get(id)?.photos[index],
     inbox:()=>data.leads.filter(x=>x.owner===data.current),
     async api(op,body={},extra={}){
@@ -61,7 +64,7 @@ function createReview(initial, towns) {
         if(!Object.hasOwn(next.accounts,email))next.accounts[email]={email,name:'',kind:'Asesor',phone:'',verified:false};
         next.current=email;persist(next);pendingEmail='';return {};
       }
-      if(op==='catalog')return list().filter(x=>x.state==='publicado').slice(extra.offset,Number(extra.offset)+24);
+      if(op==='catalog')return list().filter(x=>stateOf(x)==='publicado').slice(extra.offset,Number(extra.offset)+24);
       if(op==='listing'||op==='lead'){
         const item=get(extra.id);if(!item)throw Error('Esta propiedad ya no está disponible.');
         const owner=item.advertiser||data.accounts[item.owner];
@@ -81,23 +84,41 @@ function createReview(initial, towns) {
         next.accounts[a.email]={...a,name:body.name.trim(),kind:body.kind,phone:number,verified:true};
         persist(next);return {};
       }
-      if(op==='mine')return data.items.filter(i=>i.owner===a.email);
+      if(op==='mine')return data.items.filter(i=>i.owner===a.email).map(i=>({...i,state:stateOf(i)}));
       if(op==='minePhotos'){
         const item=data.items.find(i=>i.id===extra.id&&i.owner===a.email);
         if(!item)throw Object.assign(Error('Anuncio no disponible para esta cuenta.'),{status:404});
         return item.photos;
       }
+      if(op==='transition'){
+        const next=structuredClone(data),item=next.items.find(i=>i.id===body.id&&i.owner===a.email);
+        if(!item)throw Error('Anuncio no disponible para esta cuenta.');
+        if(item.revision!==body.revision)throw Error('El anuncio cambió. Vuelve a abrirlo.');
+        const state=stateOf(item),action=body.action;
+        if(action==='pause'&&state==='publicado')item.state='pausado';
+        else if(action==='reconfirm'&&state==='publicado')Object.assign(item.details,availability(item.details.operation));
+        else if(action==='close'&&['publicado','pausado'].includes(state))item.state=item.details.operation==='Renta'?'rentado':'vendido';
+        else if(action==='withdraw'&&!['vendido','rentado','retirado'].includes(state))item.state='retirado';
+        else if(action==='republish'&&state==='pausado'){
+          if(!a.verified||!item.photos.length||!item.details.town||!item.details.area||!(item.details.price>0)||!item.details.description)throw Error('Completa los datos y verifica tu WhatsApp antes de republicar.');
+          item.state='publicado';Object.assign(item.details,availability(item.details.operation));
+        }else throw Error('Transición no permitida.');
+        item.revision++;persist(next);return {id:item.id,state:item.state,revision:item.revision,details:item.details};
+      }
       if(op==='save'){
         const next=structuredClone(data);
         const prior=next.items.find(i=>i.id===body.id);
         if(body.id&&(!prior||prior.owner!==a.email))throw Error('Anuncio no disponible para esta cuenta.');
+        if(prior&&['vendido','rentado','retirado'].includes(prior.state))throw Error('Un anuncio cerrado no se puede editar.');
         const {title,town,area,description,type,operation}=body;
         const price=Number(body.price),photos=body.photos??prior?.photos??[];
         const beds=body.beds===''||body.beds==null?null:Number(body.beds);
         if(beds!==null&&(!Number.isInteger(beds)||beds<0||beds>20))throw Error('Indica entre 0 y 20 recámaras, o deja el campo vacío.');
         if(title.trim().length<2)throw Error('Escribe el título.');
         if(body.state==='publicado'&&(!a.verified||!town||!area.trim()||!description.trim()||!(price>0)||!photos.length))throw Error('Completa el perfil, municipio, colonia, precio, descripción y una foto antes de publicar.');
-        const item={id:prior?.id||crypto.randomUUID(),owner:a.email,details:{title,town,area,description,type,operation,price,beds},photos,state:body.state,revision:(prior?.revision||0)+1};
+        const state=body.state==='borrador'&&prior?.state==='publicado'?'pausado':body.state;
+        const dates=body.state==='publicado'&&stateOf(prior||{state:'borrador',details:{}})!=='publicado'?availability(operation):prior?.details?.confirmedAt?{confirmedAt:prior.details.confirmedAt,dueDate:prior.details.dueDate,pauseDate:prior.details.pauseDate}:{};
+        const item={id:prior?.id||crypto.randomUUID(),owner:a.email,details:{title,town,area,description,type,operation,price,beds,...dates},photos,state,revision:(prior?.revision||0)+1};
         if(prior)next.items[next.items.indexOf(prior)]=item;else next.items.unshift(item);
         persist(next);return {id:item.id};
       }
@@ -277,8 +298,12 @@ async function dashboard(){
   const list=await api('mine');el('mine').replaceChildren();
   for(const item of list){
     const row=node('div','');row.className='card';
-    const edit=node('button','Editar');edit.className='quiet';edit.onclick=()=>perform(()=>editor(item));
-    row.append(node('h3',item.details.title),node('p',item.state),edit);
+    row.append(node('h3',item.details.title),node('p',item.state+(item.details.dueDate&&item.state==='publicado'?' · reconfirmar antes del '+item.details.dueDate:'')));
+    if(!['vendido','rentado','retirado'].includes(item.state)){
+      const edit=node('button','Editar');edit.className='quiet';edit.onclick=()=>perform(()=>editor(item));row.append(edit);
+      const controls={publicado:[['Pausar','pause'],['Confirmar disponibilidad','reconfirm'],[item.details.operation==='Renta'?'Rentado':'Vendido','close'],['Retirar','withdraw']],pausado:[['Reconfirmar y publicar','republish'],[item.details.operation==='Renta'?'Rentado':'Vendido','close'],['Retirar','withdraw']],borrador:[['Retirar','withdraw']]}[item.state]||[];
+      for(const [label,action] of controls){const button=node('button',label);button.className='quiet';button.onclick=()=>perform(async()=>{await api('transition',{id:item.id,revision:item.revision,action});await dashboard();notice('Estado actualizado.');});row.append(' ',button);}
+    }
     if(item.state==='publicado')row.append(' ',link('Ver ficha','?id='+item.id));
     el('mine').append(row);
   }
@@ -326,7 +351,7 @@ function listingData(){const data=fields(el('editor'));delete data.pictures;retu
 async function saveEditor(state){
   const data=listingData();
   await api('save',{...data,photos:stagedPhotos,id:editing?.id,revision:editing?.revision,state});
-  show('editor',false);show('publishPreview',false);await dashboard();notice(state==='publicado'?'Inmueble publicado.':'Anuncio guardado.');
+  show('editor',false);show('publishPreview',false);await dashboard();notice(state==='publicado'?'Inmueble publicado.':editing?.state==='publicado'&&state==='borrador'?'Cambios guardados; anuncio pausado.':'Anuncio guardado.');
 }
 submit('editor',async e=>saveEditor(e.submitter?.value||'borrador'));
 el('previewListing').onclick=()=>perform(async()=>{

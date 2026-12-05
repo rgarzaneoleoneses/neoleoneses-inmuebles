@@ -3,7 +3,8 @@ function createReview(initial, towns, options={}) {
   const key = 'neoleoneses-review-v1';
   let data;
   try { data = JSON.parse(localStorage.getItem(key)); } catch {}
-  if (!data) data = {accounts:{}, items:[], leads:[], current:''};
+  if (!data) data = {accounts:{}, items:[], leads:[], events:[], current:''};
+  data.events ||= [];
   const dateFrom=(date,days)=>new Date(Date.parse(date+'T12:00:00Z')+days*86400000).toISOString().slice(0,10);
   const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const availabilityFrom=(operation,confirmedAt)=>{const days=operation==='Renta'?30:90;return {cycleId:crypto.randomUUID(),confirmedAt,dueDate:dateFrom(confirmedAt,days),reminderDate:dateFrom(confirmedAt,days-7),pauseDate:dateFrom(confirmedAt,days+1)};};
@@ -25,6 +26,14 @@ function createReview(initial, towns, options={}) {
   const availability=operation=>availabilityFrom(operation,today());
   const stateOf=item=>item.state==='publicado'&&item.details.pauseDate&&item.details.pauseDate<=today()?'pausado':item.state;
   const get = id => list().find(item=>item.id===id && stateOf(item)==='publicado');
+  const origins=new Set(['Instagram','Buscador','Enlace directo']);
+  const sourceOf=value=>origins.has(value)?value:'Enlace directo';
+  function record(type,item,source,channel='',request=''){
+    const unique=type!=='listing_view';
+    if(unique&&data.events.some(e=>e.type===type&&e.request===request))return false;
+    const event={type,listingId:item.id,owner:item.owner,source:sourceOf(source),channel,request,time:new Date().toISOString()};
+    persist({...data,events:[event,...data.events]});return true;
+  }
   function phone(value){
     const s=String(value||'').replace(/[ ()+-]/g,'');
     if(!/^(52)?\d{10}$/.test(s))throw Error('Escribe un celular mexicano de 10 dígitos.');
@@ -35,6 +44,14 @@ function createReview(initial, towns, options={}) {
     published:()=>list().filter(item=>stateOf(item)==='publicado'),
     photo:(id,index)=>get(id)?.photos[index],
     inbox:()=>data.leads.filter(x=>x.owner===data.current),
+    metrics:()=>data.events.filter(e=>e.owner===data.current).map(e=>({...e})),
+    recordView:(id,source)=>{const item=get(id);if(item)record('listing_view',item,source);},
+    recordInteraction:(type,request)=>{
+      if(!['phone_reveal','whatsapp_click'].includes(type))throw Error('Evento no permitido.');
+      const lead=data.leads.find(x=>x.request===request),item=lead&&list().find(x=>x.id===lead.ref);
+      if(!item||!lead||type!==(lead.action==='telefono'?'phone_reveal':'whatsapp_click'))throw Error('Solicitud no disponible.');
+      return record(type,item,lead.source,lead.action,request);
+    },
     async api(op,body={},extra={}){
       const a=current();
       if(op==='code'){pendingEmail=body.email.trim().toLowerCase();return {};}
@@ -52,11 +69,20 @@ function createReview(initial, towns, options={}) {
         if(op==='listing')return {...item,count:item.photos.length,name:owner.name};
         if(!body.consent||body.name.trim().length<2||!['telefono','whatsapp'].includes(body.action))throw Error('Completa el nombre y la autorización.');
         const visitorPhone=phone(body.phone);
-        const lead={owner:item.owner,to:owner.email,ref:item.id,title:item.details.title,name:body.name.trim(),phone:visitorPhone,email:body.email.trim(),action:body.action,request:body.request};
-        if(!data.leads.some(x=>x.request===lead.request))persist({...data,leads:[lead,...data.leads]});
+        const lead={owner:item.owner,to:owner.email,ref:item.id,title:item.details.title,name:body.name.trim(),phone:visitorPhone,email:body.email.trim(),action:body.action,request:body.request,source:sourceOf(body.source)};
+        if(!data.leads.some(x=>x.request===lead.request)){
+          persist({...data,leads:[lead,...data.leads]});record('contact_request',item,lead.source,lead.action,lead.request);
+        }
         return {phone:owner.phone,lead,message:'Hola, vi '+item.details.title+' en Neoleoneses Inmuebles. Me interesa la propiedad. ¿Me puedes compartir más información? Referencia: '+item.id};
       }
       if(!a)throw Object.assign(Error('Ingresa con tu cuenta de prueba.'),{status:401});
+      if(op==='confirmConversation'){
+        const lead=data.leads.find(x=>x.request===body.request&&x.owner===a.email);
+        if(!lead)throw Error('Solicitud no disponible para esta cuenta.');
+        if(body.evidence!=='Confirmación ficticia del anunciante')throw Error('Indica la confirmación ficticia del anunciante.');
+        const item=list().find(x=>x.id===lead.ref);record('conversation_received',item,lead.source,lead.action,lead.request);
+        return {};
+      }
       if(op==='me')return a;
       if(op==='logout'){persist({...data,current:''});return {};}
       if(op==='profile'){

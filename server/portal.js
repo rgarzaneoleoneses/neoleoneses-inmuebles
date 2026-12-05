@@ -1,17 +1,12 @@
 import { randomBytes, randomUUID, randomInt, createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
+import {availability,dayShift,monterreyDay,runF04Maintenance} from './f04.js';
 
 const towns = new Set(JSON.parse(readFileSync(new URL('../municipios-nl.json', import.meta.url))).map(t => t.name));
 const digest = text => createHash('sha256').update(text).digest('hex');
 const uuid = s => typeof s === 'string' && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(s);
-const activeSql = "(l.details->>'pauseDate' IS NULL OR (l.details->>'pauseDate')::date > (now() AT TIME ZONE 'America/Monterrey')::date)";
-function availability(operation, instant) {
-  const local = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).format(instant);
-  const days=operation==='Renta'?30:90;
-  const date=offset=>new Date(Date.parse(local+'T12:00:00Z')+offset*86400000).toISOString().slice(0,10);
-  return {confirmedAt:local,dueDate:date(days),pauseDate:date(days+1)};
-}
+const activeSql = n => `(l.details->>'pauseDate' IS NULL OR (l.details->>'pauseDate')::date > $${n}::date)`;
 function need(ok, message, status = 400) { if (!ok) throw Object.assign(new Error(message), {status}); }
 function field(value, max) {
   need(typeof value === 'string' && value.trim().length <= max, 'Revisa los campos del formulario.');
@@ -80,13 +75,13 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
     }
     if(op==='catalog'){
       const start=Number(offset); need(Number.isSafeInteger(start)&&start>=0,'Página inválida.');
-      return (await query(`SELECT l.id,l.details FROM listings l WHERE l.state='publicado' AND ${activeSql} ORDER BY l.id LIMIT 24 OFFSET $1`,[start])).rows;
+      return (await query(`SELECT l.id,l.details FROM listings l WHERE l.state='publicado' AND ${activeSql(2)} ORDER BY l.id LIMIT 24 OFFSET $1`,[start,monterreyDay(clock())])).rows;
     }
     if(['listing','photo','lead'].includes(op)){
       need(uuid(id),'Ficha no disponible.',404);
       const {rows:[l]}=await query(`SELECT l.id,l.details,jsonb_array_length(l.photos) AS count,a.name,a.kind,a.email,a.phone,
         CASE WHEN $2 BETWEEN 0 AND 5 THEN l.photos->>$2 ELSE NULL END AS image
-        FROM listings l JOIN accounts a ON a.id=l.owner WHERE l.id=$1 AND l.state='publicado' AND ${activeSql} AND a.verified`,[id,op==='photo' && /^[0-5]$/.test(photo)?Number(photo):-1]);
+        FROM listings l JOIN accounts a ON a.id=l.owner WHERE l.id=$1 AND l.state='publicado' AND ${activeSql(3)} AND a.verified`,[id,op==='photo' && /^[0-5]$/.test(photo)?Number(photo):-1,monterreyDay(clock())]);
       need(l,'Esta propiedad ya no está disponible.',404);
       if(op==='photo'){need(l.image,'Foto no disponible.',404);return {image:l.image};}
       if(op==='listing')return {id,details:l.details,count:l.count,name:l.name,kind:l.kind};
@@ -96,7 +91,7 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
       const msg='Propiedad: '+l.details.title+' ('+id+')\nNombre: '+name+'\nCelular: +'+phone+(email?'\nCorreo: '+email:'')+'\nAcción solicitada: '+body.action;
       const record=await query(`INSERT INTO leads(id,listing,visitor,phone,email,action,consent,recipient,message)
         SELECT $1,l.id,$3,$4,$5,$6,'contacto-v1',a.email,$7 FROM listings l JOIN accounts a ON a.id=l.owner
-        WHERE l.id=$2 AND l.state='publicado' AND ${activeSql} AND a.verified AND a.phone=$8 ON CONFLICT(id) DO NOTHING RETURNING id`,[body.request,id,name,phone,email,body.action,msg,l.phone]);
+        WHERE l.id=$2 AND l.state='publicado' AND ${activeSql(9)} AND a.verified AND a.phone=$8 ON CONFLICT(id) DO NOTHING RETURNING id`,[body.request,id,name,phone,email,body.action,msg,l.phone,monterreyDay(clock())]);
       if(!record.rows.length){
         const prior=await query('SELECT id FROM leads WHERE id=$1 AND listing=$2 AND phone=$3 AND visitor=$4 AND email IS NOT DISTINCT FROM $5',[body.request,id,phone,name,email]);
         need(prior.rows.length,'Vuelve a abrir el formulario.',409);
@@ -109,6 +104,7 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
       for(const l of pending.rows){try{await deliver(l.id);}catch{/* retry at next run */}}
       return {ok:true};
     }
+    if(op==='f04Maintain')return runF04Maintenance({db,clock});
     const {rows:[a]}=await query('SELECT a.* FROM accounts a JOIN sessions s ON s.owner=a.id WHERE s.hash=$1 AND s.expires>now()',[digest(token)]);
     need(a,'Ingresa con tu correo.',401);
     if(op==='logout'){await query('DELETE FROM sessions WHERE hash=$1',[digest(token)]);return {ok:true};}
@@ -123,7 +119,12 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
       });
       return {ok:true};
     }
-    if(op==='mine')return (await query(`SELECT id,CASE WHEN state='publicado' AND NOT ${activeSql} THEN 'pausado' ELSE state END AS state,details,revision FROM listings l WHERE owner=$1 ORDER BY id`,[a.id])).rows;
+    if(op==='mine'){
+      const today=monterreyDay(clock());
+      const rows=(await query(`SELECT id,CASE WHEN state='publicado' AND NOT ${activeSql(2)} THEN 'pausado' ELSE state END AS state,details,revision FROM listings l WHERE owner=$1 ORDER BY id`,[a.id,today])).rows;
+      return rows.map(item=>({...item,reminder:Boolean(item.state==='publicado'&&item.details.dueDate&&
+        (item.details.reminderDate||dayShift(item.details.dueDate,-7))<=today&&item.details.dueDate>=today)}));
+    }
     if(op==='minePhotos'){
       need(uuid(id),'Anuncio inválido.');
       const {rows:[item]}=await query('SELECT photos FROM listings WHERE id=$1 AND owner=$2',[id,a.id]);
@@ -136,7 +137,7 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
         const {rows:[owner]}=await tx.query('SELECT verified FROM accounts WHERE id=$1 FOR UPDATE',[a.id]);
         const {rows:[item]}=await tx.query('SELECT state,details,revision,jsonb_array_length(photos) AS count FROM listings WHERE id=$1 AND owner=$2 FOR UPDATE',[body.id,a.id]);
         need(item,'Anuncio no disponible.',404);need(item.revision===body.revision,'El anuncio cambió. Vuelve a abrirlo.',409);
-        const today=availability(item.details.operation,clock()).confirmedAt;
+        const today=monterreyDay(clock());
         const effective=item.state==='publicado'&&item.details.pauseDate&&item.details.pauseDate<=today?'pausado':item.state;
         let next=effective,details=item.details;
         if(body.action==='pause'){need(effective==='publicado','Sólo se puede pausar un anuncio publicado.',409);next='pausado';}
@@ -173,9 +174,9 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
         }
         if(state==='publicado')need(owner.verified && town && area && price>0 && description && (images?.length??current?.count)>0,'Para publicar verifica tu WhatsApp y completa ubicación, precio, descripción y foto.');
         const next=state==='borrador'&&current?.state==='publicado'?'pausado':state;
-        const today=availability(body.operation,clock()).confirmedAt;
+        const today=monterreyDay(clock());
         const wasActive=current?.state==='publicado'&&(!current.details.pauseDate||current.details.pauseDate>today);
-        if(state==='publicado'&&!wasActive)Object.assign(details,availability(body.operation,clock()));
+        if(state==='publicado'&&(!wasActive||current?.details.operation!==body.operation))Object.assign(details,availability(body.operation,clock()));
         else if(current?.details?.confirmedAt)Object.assign(details,{confirmedAt:current.details.confirmedAt,dueDate:current.details.dueDate,pauseDate:current.details.pauseDate});
         const key=body.id||randomUUID();
         if(current)await tx.query('UPDATE listings SET details=$2,state=$3,photos=coalesce($4::jsonb,photos),revision=revision+1 WHERE id=$1',[key,JSON.stringify(details),next,images===null?null:JSON.stringify(images)]);

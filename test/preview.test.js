@@ -54,3 +54,16 @@ test('F04 preview separa pausa, reconfirmación y cierre de renta',async()=>{
   item=(await review.api('mine'))[0];assert.equal(item.state,'rentado');assert.equal(review.published().length,0);
   await assert.rejects(review.api('transition',{id,revision:item.revision,action:'republish'}),/Transición no permitida/);
 });
+
+test('F04 preview tiene aviso D−7 y venta vencida en cuenta ficticia',async()=>{
+  const source=readFileSync(new URL('../preview/model.js',import.meta.url),'utf8');
+  const storage=new Map(),localStorage={getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)};
+  const createReview=runInNewContext(source+'\ncreateReview',{localStorage,structuredClone,crypto:{randomUUID},Intl,Date});
+  const review=createReview([{photos:['data:image/webp;base64,AAAA']}],['Monterrey'],{f04Examples:true});
+  await review.api('code',{email:'f04@example.invalid'});
+  await review.api('login',{email:'f04@example.invalid',code:'12345678'});
+  const items=await review.api('mine');
+  assert.equal(items.length,2);
+  assert.equal(items.find(x=>x.details.operation==='Renta').reminder,true);
+  assert.equal(items.find(x=>x.details.operation==='Venta').state,'pausado');
+});

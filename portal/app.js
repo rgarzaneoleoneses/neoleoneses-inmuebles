@@ -89,7 +89,9 @@ async function dashboard(){
   const list=await api('mine');el('mine').replaceChildren();
   for(const item of list){
     const row=node('div','');row.className='card';
-    row.append(node('h3',item.details.title),node('p',item.state+(item.details.dueDate&&item.state==='publicado'?' · reconfirmar antes del '+item.details.dueDate:'')));
+    row.append(node('h3',item.details.title),node('p',item.state+(item.details.dueDate&&item.state==='publicado'?' · reconfirmar el '+item.details.dueDate:'')));
+    if(item.reminder)row.append(node('p','Aviso: faltan 7 días o menos para confirmar disponibilidad. Si no confirmas antes del '+item.details.pauseDate+', el anuncio se pausará.'));
+    if(item.state==='pausado'&&item.details.pauseDate<=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))row.append(node('p','Plazo vencido · anuncio pausado. Reconfirma para publicarlo de nuevo.'));
     if(!['vendido','rentado','retirado'].includes(item.state)){
       const edit=node('button','Editar');edit.className='quiet';edit.onclick=()=>perform(()=>editor(item));row.append(edit);
       const controls={publicado:[['Pausar','pause'],['Confirmar disponibilidad','reconfirm'],[item.details.operation==='Renta'?'Rentado':'Vendido','close'],['Retirar','withdraw']],pausado:[['Reconfirmar y publicar','republish'],[item.details.operation==='Renta'?'Rentado':'Vendido','close'],['Retirar','withdraw']],borrador:[['Retirar','withdraw']]}[item.state]||[];

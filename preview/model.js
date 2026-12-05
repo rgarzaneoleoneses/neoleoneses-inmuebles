@@ -1,9 +1,19 @@
 // This adapter is included only in the standalone review page.
-function createReview(initial, towns) {
+function createReview(initial, towns, options={}) {
   const key = 'neoleoneses-review-v1';
   let data;
   try { data = JSON.parse(localStorage.getItem(key)); } catch {}
   if (!data) data = {accounts:{}, items:[], leads:[], current:''};
+  const dateFrom=(date,days)=>new Date(Date.parse(date+'T12:00:00Z')+days*86400000).toISOString().slice(0,10);
+  const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const availabilityFrom=(operation,confirmedAt)=>{const days=operation==='Renta'?30:90;return {cycleId:crypto.randomUUID(),confirmedAt,dueDate:dateFrom(confirmedAt,days),reminderDate:dateFrom(confirmedAt,days-7),pauseDate:dateFrom(confirmedAt,days+1)};};
+  if(options.f04Examples && !data.accounts['f04@example.invalid']){
+    const email='f04@example.invalid',image=initial[0]?.photos[0]||'data:image/webp;base64,AAAA';
+    data.accounts[email]={email,name:'Anunciante de prueba F04',kind:'Asesor',phone:'528100000001',verified:true};
+    for(const [name,operation,age] of [['Renta ficticia · aviso en 7 días','Renta',23],['Venta ficticia · plazo vencido','Venta',91]]){
+      data.items.push({id:crypto.randomUUID(),owner:email,details:{title:name,town:'Monterrey',area:'Zona de prueba',description:'Ejemplo ficticio de estado F04.',type:'Casa',operation,price:100, beds:2,...availabilityFrom(operation,dateFrom(today(),-age))},photos:[image],state:'publicado',revision:1});
+    }
+  }
   function persist(next){
     try { localStorage.setItem(key, JSON.stringify(next)); }
     catch { throw Error('No se pudo guardar en este navegador. Prueba con menos fotos o abre el archivo en una ventana normal.'); }
@@ -12,8 +22,7 @@ function createReview(initial, towns) {
   const accounts = () => Object.values(data.accounts);
   const current = () => accounts().find(a=>a.email===data.current);
   const list = () => [...data.items,...initial];
-  const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Monterrey',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  const availability=operation=>{const confirmedAt=today(),days=operation==='Renta'?30:90;const date=n=>new Date(Date.parse(confirmedAt+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);return {confirmedAt,dueDate:date(days),pauseDate:date(days+1)};};
+  const availability=operation=>availabilityFrom(operation,today());
   const stateOf=item=>item.state==='publicado'&&item.details.pauseDate&&item.details.pauseDate<=today()?'pausado':item.state;
   const get = id => list().find(item=>item.id===id && stateOf(item)==='publicado');
   function phone(value){
@@ -56,7 +65,7 @@ function createReview(initial, towns) {
         next.accounts[a.email]={...a,name:body.name.trim(),kind:body.kind,phone:number,verified:true};
         persist(next);return {};
       }
-      if(op==='mine')return data.items.filter(i=>i.owner===a.email).map(i=>({...i,state:stateOf(i)}));
+      if(op==='mine')return data.items.filter(i=>i.owner===a.email).map(i=>({...i,state:stateOf(i),reminder:stateOf(i)==='publicado'&&i.details.dueDate&&(i.details.reminderDate||dateFrom(i.details.dueDate,-7))<=today()&&i.details.dueDate>=today()}));
       if(op==='minePhotos'){
         const item=data.items.find(i=>i.id===extra.id&&i.owner===a.email);
         if(!item)throw Object.assign(Error('Anuncio no disponible para esta cuenta.'),{status:404});
@@ -89,7 +98,7 @@ function createReview(initial, towns) {
         if(title.trim().length<2)throw Error('Escribe el título.');
         if(body.state==='publicado'&&(!a.verified||!town||!area.trim()||!description.trim()||!(price>0)||!photos.length))throw Error('Completa el perfil, municipio, colonia, precio, descripción y una foto antes de publicar.');
         const state=body.state==='borrador'&&prior?.state==='publicado'?'pausado':body.state;
-        const dates=body.state==='publicado'&&stateOf(prior||{state:'borrador',details:{}})!=='publicado'?availability(operation):prior?.details?.confirmedAt?{confirmedAt:prior.details.confirmedAt,dueDate:prior.details.dueDate,pauseDate:prior.details.pauseDate}:{};
+        const dates=body.state==='publicado'&&(stateOf(prior||{state:'borrador',details:{}})!=='publicado'||prior?.details.operation!==operation)?availability(operation):prior?.details?.confirmedAt?{cycleId:prior.details.cycleId,confirmedAt:prior.details.confirmedAt,dueDate:prior.details.dueDate,reminderDate:prior.details.reminderDate,pauseDate:prior.details.pauseDate}:{};
         const item={id:prior?.id||crypto.randomUUID(),owner:a.email,details:{title,town,area,description,type,operation,price,beds,...dates},photos,state,revision:(prior?.revision||0)+1};
         if(prior)next.items[next.items.indexOf(prior)]=item;else next.items.unshift(item);
         persist(next);return {id:item.id};

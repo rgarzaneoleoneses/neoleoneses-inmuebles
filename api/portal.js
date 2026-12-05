@@ -1,12 +1,12 @@
 import {production} from '../server/runtime.js';
-const reads=new Set(['me','mine','minePhotos','catalog','listing','photo','retry']);
+const reads=new Set(['me','mine','minePhotos','catalog','listing','photo','retry','f04Maintain']);
 export const handlerFor = (getService) => async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   try{
     const url=new URL(req.url,'https://portal.invalid'),op=url.searchParams.get('op');
     if(req.method!==(reads.has(op)?'GET':'POST'))return res.status(405).end();
-    if(op==='retry' && (!process.env.CRON_SECRET || req.headers.authorization!=='Bearer '+process.env.CRON_SECRET))return res.status(403).end();
+    if(['retry','f04Maintain'].includes(op) && (!process.env.CRON_SECRET || req.headers.authorization!=='Bearer '+process.env.CRON_SECRET))return res.status(403).end();
     if(req.method==='POST'){
       if(req.headers.origin!=='https://'+req.headers.host || !req.headers['content-type']?.startsWith('application/json'))return res.status(403).end();
     }

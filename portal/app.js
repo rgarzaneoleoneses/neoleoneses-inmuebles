@@ -102,12 +102,16 @@ async function dashboard(){
     const titles=['Vistas','Solicitudes','Teléfonos mostrados','Clics a WhatsApp','Conversaciones confirmadas'];
     const summary=node('p',types.map((type,i)=>titles[i]+': '+events.filter(e=>e.type===type).length).join(' · '));
     const table=document.createElement('table'),head=table.createTHead().insertRow();
-    for(const title of ['Propiedad','Origen','Canal',...titles])head.append(node('th',title));
-    const groups=new Map();for(const event of events){const key=JSON.stringify([event.listingId,event.source,event.channel]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(event);}
+    for(const title of ['Propiedad','Origen',...titles])head.append(node('th',title));
+    const groups=new Map();for(const event of events){const key=JSON.stringify([event.listingId,event.source]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(event);}
     const tableBody=table.createTBody();
-    for(const [key,rows] of groups){const tr=tableBody.insertRow();for(const value of [...JSON.parse(key),...types.map(type=>rows.filter(e=>e.type===type).length)])tr.append(node('td',String(value||'—')));}
+    for(const [key,rows] of groups){const tr=tableBody.insertRow();for(const value of [...JSON.parse(key),...types.map(type=>rows.filter(e=>e.type===type).length)])tr.append(node('td',String(value)));}
     const scroll=node('div','');scroll.className='metrics-table';scroll.append(table);
-    metrics.replaceChildren(node('h2','Medición ficticia de mi cuenta'),node('p','Sólo este navegador. Sin envío de eventos ni confirmación automática de conversaciones.'),summary,scroll);
+    const channels=node('p',['telefono','whatsapp'].map(channel=>{
+      const subset=events.filter(e=>e.channel===channel);
+      return (channel==='telefono'?'Teléfono':'WhatsApp')+': '+subset.filter(e=>e.type==='contact_request').length+' solicitudes · '+subset.filter(e=>e.type===(channel==='telefono'?'phone_reveal':'whatsapp_click')).length+' interacciones · '+subset.filter(e=>e.type==='conversation_received').length+' confirmadas';
+    }).join(' | '));
+    metrics.replaceChildren(node('h2','Medición ficticia de mi cuenta'),node('p','Sólo este navegador. Sin envío de eventos ni confirmación automática de conversaciones.'),summary,scroll,node('h3','Por canal'),channels);
   }
   const list=await api('mine');el('mine').replaceChildren();
   for(const item of list){

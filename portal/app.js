@@ -1,7 +1,7 @@
 const el=id=>document.getElementById(id);
 const review=window.portalReview;
 const reviewSearch=review && createSearch(review);
-let listingId;
+let listingId,source='Enlace directo';
 const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2});
 let editing=null, accountEmail='', offset=0, action, contact, busy=false, stagedPhotos=[], currentProfile;
 let contacts={}, requestIds={};
@@ -30,7 +30,7 @@ async function catalog(){
   const rows=await api('catalog',undefined,{offset});show('more',rows.length===24);
   if(!rows.length&&!offset)el('cards').textContent='Aún no hay propiedades publicadas.';
   for(const r of rows){
-    const a=link('','?id='+r.id);a.className='card';
+    const a=link('','?id='+r.id+'&origen=Buscador');a.className='card';
     a.append(picture(r.id,0),node('h2',r.details.title),node('p',r.details.operation+' · '+money.format(r.details.price)+' · '+r.details.town));el('cards').append(a);
   }
   offset+=rows.length;
@@ -42,7 +42,7 @@ async function ficha(){
   el('price').textContent=money.format(l.details.price)+' MXN'+(l.details.operation==='Renta'?' al mes':'');el('description').textContent=l.details.description;
   el('agency').textContent=l.name;el('recipient').textContent=l.name;
   for(let i=0;i<l.count;i++)el('photos').append(picture(l.id,i));
-  show('listing');
+  show('listing');if(review)review.recordView(l.id,source);
 }
 function leadPreview(l){
   const box=node('div','');box.className='lead-preview';box.append(node('strong','Vista previa del correo al anunciante'),node('p','Para: '+l.to+'\nPropiedad: '+l.title+' · '+l.ref+'\nNombre: '+l.name+'\nCelular: +'+l.phone+(l.email?'\nCorreo: '+l.email:'')+'\nAcción: '+(l.action==='whatsapp'?'Enviar WhatsApp':'Ver teléfono')));return box;
@@ -50,6 +50,12 @@ function leadPreview(l){
 function reveal(){
   if(review){
     el('result').replaceChildren(node('strong',action==='telefono'?contact.phone:'Mensaje que el visitante enviaría por WhatsApp'),node('p',action==='telefono'?'':contact.message),leadPreview(contact.lead));
+    if(action==='telefono')review.recordInteraction('phone_reveal',contact.lead.request);
+    else{
+      const button=node('button','Simular clic a WhatsApp');button.type='button';
+      button.onclick=()=>{review.recordInteraction('whatsapp_click',contact.lead.request);button.disabled=true;notice('Clic simulado. No se envió un mensaje ni se confirmó conversación.');};
+      el('result').append(button);
+    }
     show('lead',false);return;
   }
   const a=action==='whatsapp'?link('Abrir WhatsApp y enviar mi mensaje',contact.whatsapp):link('+'+contact.phone,'tel:+'+contact.phone);
@@ -65,7 +71,7 @@ for(const [id,channel] of [['wa','whatsapp'],['tel','telefono']])el(id).onclick=
 submit('lead',async()=>{
   const data=fields(el('lead'));
   const request=requestIds[action] ||= crypto.randomUUID();
-  contact=await api('lead',{...data,consent:el('lead').elements.consent.checked,request,action},{id:listingId});
+  contact=await api('lead',{...data,consent:el('lead').elements.consent.checked,request,action,source},{id:listingId});
   contacts[action]=contact;
   reveal();
 });
@@ -84,7 +90,24 @@ async function dashboard(){
   if(review){
     let inbox=el('reviewInbox');
     if(!inbox){inbox=node('section','');inbox.id='reviewInbox';el('dashboard').append(inbox);}
-    const leads=review.inbox();inbox.replaceChildren(node('h2','Consultas recibidas'),...(leads.length?leads.map(leadPreview):[node('p','Todavía no hay consultas para esta cuenta.')]));
+    const leads=review.inbox();inbox.replaceChildren(node('h2','Consultas recibidas'),...(leads.length?leads.map(l=>{
+      const row=node('div','');row.append(leadPreview(l));
+      const button=node('button','Confirmar conversación recibida (simulación)');button.type='button';button.className='quiet';
+      button.disabled=review.metrics().some(e=>e.type==='conversation_received'&&e.request===l.request);
+      button.onclick=()=>perform(async()=>{await api('confirmConversation',{request:l.request,evidence:'Confirmación ficticia del anunciante'});await dashboard();notice('Confirmación ficticia registrada.');});
+      row.append(button);return row;
+    }):[node('p','Todavía no hay consultas para esta cuenta.')]));
+    let metrics=el('reviewMetrics');if(!metrics){metrics=node('section','');metrics.id='reviewMetrics';el('dashboard').append(metrics);}
+    const events=review.metrics(),types=['listing_view','contact_request','phone_reveal','whatsapp_click','conversation_received'];
+    const titles=['Vistas','Solicitudes','Teléfonos mostrados','Clics a WhatsApp','Conversaciones confirmadas'];
+    const summary=node('p',types.map((type,i)=>titles[i]+': '+events.filter(e=>e.type===type).length).join(' · '));
+    const table=document.createElement('table'),head=table.createTHead().insertRow();
+    for(const title of ['Propiedad','Origen','Canal',...titles])head.append(node('th',title));
+    const groups=new Map();for(const event of events){const key=JSON.stringify([event.listingId,event.source,event.channel]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(event);}
+    const tableBody=table.createTBody();
+    for(const [key,rows] of groups){const tr=tableBody.insertRow();for(const value of [...JSON.parse(key),...types.map(type=>rows.filter(e=>e.type===type).length)])tr.append(node('td',String(value||'—')));}
+    const scroll=node('div','');scroll.className='metrics-table';scroll.append(table);
+    metrics.replaceChildren(node('h2','Medición ficticia de mi cuenta'),node('p','Sólo este navegador. Sin envío de eventos ni confirmación automática de conversaciones.'),summary,scroll);
   }
   const list=await api('mine');el('mine').replaceChildren();
   for(const item of list){
@@ -162,6 +185,7 @@ el('backEditor').onclick=()=>{show('publishPreview',false);show('editor');};
 el('confirmPublish').onclick=()=>perform(()=>saveEditor('publicado'));
 async function route(){
   const params=new URLSearchParams(review?location.hash.slice(1):location.search);
+  source=params.get('origen')||new URLSearchParams(location.search).get('origen')||'Enlace directo';
   listingId=params.get('id');contact=null;contacts={};requestIds={};action=null;offset=0;editing=null;
   for(const id of ['catalog','account','dashboard','listing','login','editor','lead','publishPreview'])show(id,false);
   for(const id of ['photos','result','cards'])el(id).replaceChildren();

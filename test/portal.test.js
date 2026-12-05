@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import sharp from 'sharp';
 import {service} from '../server/portal.js';
@@ -58,4 +58,57 @@ test('dos cuentas, publicación, consentimiento, entrega y retiro',async t=>{
  await app({op:'save',token,body:{...update,revision:3,state:'retirado'}});
  assert.deepEqual(await app({op:'catalog'}),[]);
  await assert.rejects(app({op:'listing',id}),{status:404});await assert.rejects(app({op:'lead',id,body:lead}),{status:404});
+});
+
+test('F04: pausa, reconfirmación, cierre y vencimiento aíslan ficha y contacto',async t=>{
+ const db=new PGlite();t.after(()=>db.close());await db.exec(readFileSync(new URL('../server/schema.sql',import.meta.url),'utf8'));
+ const account=randomUUID(),other=randomUUID(),token='sesion-de-prueba',tokenB='otra-sesion';
+ const hash=s=>createHash('sha256').update(s).digest('hex');
+ for(const [id,email,phone] of [[account,'a@example.invalid','528100000001'],[other,'b@example.invalid','528100000002']])await db.query('INSERT INTO accounts(id,email,name,phone,verified) VALUES($1,$2,$3,$4,true)',[id,email,'Anunciante ficticio',phone]);
+ await db.query("INSERT INTO sessions(hash,owner,expires) VALUES($1,$2,now()+interval '1 day'),($3,$4,now()+interval '1 day')",[hash(token),account,hash(tokenB),other]);
+ const clock=()=>new Date('2026-12-03T18:00:00Z');
+ const app=service({db,mail:async()=>{},secret:'solo-prueba',clock});
+ const img=await sharp({create:{width:3,height:3,channels:3,background:'blue'}}).png().toBuffer();
+ const base={title:'Casa ficticia',town:'Santiago',area:'Zona de prueba',description:'Ficha ficticia',type:'Casa',price:100,photos:['data:image/png;base64,'+img.toString('base64')]};
+ const {id}=await app({op:'save',token,body:{...base,operation:'Renta',state:'publicado'}});
+ let mine=(await app({op:'mine',token}))[0];assert.equal(mine.details.dueDate,'2027-01-02');assert.equal(mine.details.pauseDate,'2027-01-03');
+ await assert.rejects(app({op:'transition',token:tokenB,body:{id,revision:mine.revision,action:'pause'}}),{status:404});
+ await app({op:'transition',token,body:{id,revision:mine.revision,action:'pause'}});
+ await assert.rejects(app({op:'transition',token,body:{id,revision:mine.revision,action:'pause'}}),{status:409});
+ assert.deepEqual(await app({op:'catalog'}),[]);await assert.rejects(app({op:'listing',id}),{status:404});
+ const lead={name:'Visitante ficticio',phone:'8100000003',request:randomUUID(),action:'telefono',consent:true};
+ await assert.rejects(app({op:'lead',id,body:lead}),{status:404});
+ mine=(await app({op:'mine',token}))[0];
+ await app({op:'transition',token,body:{id,revision:mine.revision,action:'republish'}});
+ assert.equal((await app({op:'catalog'})).length,1);
+ mine=(await app({op:'mine',token}))[0];
+ await app({op:'transition',token,body:{id,revision:mine.revision,action:'reconfirm'}});
+ mine=(await app({op:'mine',token}))[0];
+ await app({op:'transition',token,body:{id,revision:mine.revision,action:'close'}});
+ mine=(await app({op:'mine',token}))[0];assert.equal(mine.state,'rentado');
+ await assert.rejects(app({op:'transition',token,body:{id,revision:mine.revision,action:'republish'}}),{status:409});
+ await assert.rejects(app({op:'save',token,body:{...base,operation:'Renta',state:'publicado',id,revision:mine.revision}}),{status:409});
+ assert.deepEqual(await app({op:'catalog'}),[]);
+ const {id:saleId}=await app({op:'save',token,body:{...base,operation:'Venta',state:'publicado'}});
+ await db.query("UPDATE listings SET details=jsonb_set(details,'{pauseDate}','\"2000-01-01\"') WHERE id=$1",[saleId]);
+ assert.deepEqual(await app({op:'catalog'}),[]);await assert.rejects(app({op:'lead',id:saleId,body:lead}),{status:404});
+ const sale=(await app({op:'mine',token})).find(x=>x.id===saleId);assert.equal(sale.state,'pausado');
+ await app({op:'transition',token,body:{id:saleId,revision:sale.revision,action:'republish'}});
+ assert.equal((await app({op:'catalog'})).length,1);
+ const republished=(await app({op:'mine',token})).find(x=>x.id===saleId);assert.equal(republished.details.dueDate,'2027-03-03');
+ await app({op:'transition',token,body:{id:saleId,revision:republished.revision,action:'close'}});
+ assert.equal((await app({op:'mine',token})).find(x=>x.id===saleId).state,'vendido');
+});
+
+test('F04 migration preserves old rows and accepts the new states',async t=>{
+ const db=new PGlite();t.after(()=>db.close());
+ const old=readFileSync(new URL('../server/schema.sql',import.meta.url),'utf8').replace("'borrador','publicado','pausado','vendido','rentado','retirado'","'borrador','publicado','retirado'");
+ await db.exec(old);
+ const id=randomUUID(),owner=randomUUID();
+ await db.query('INSERT INTO accounts(id,email) VALUES($1,$2)',[owner,'prior@example.invalid']);
+ await db.query('INSERT INTO listings(id,owner,state,details,photos) VALUES($1,$2,$3,$4,$5)',[id,owner,'publicado',JSON.stringify({title:'Anterior'}),'[]']);
+ await db.exec(readFileSync(new URL('../server/migrations/001-f04-state.sql',import.meta.url),'utf8'));
+ await db.query("UPDATE listings SET state='pausado' WHERE id=$1",[id]);
+ assert.equal((await db.query('SELECT state,details FROM listings WHERE id=$1',[id])).rows[0].details.title,'Anterior');
+ await assert.rejects(db.query("UPDATE listings SET state='inventado' WHERE id=$1",[id]));
 });

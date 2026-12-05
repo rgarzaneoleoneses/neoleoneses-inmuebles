@@ -42,7 +42,7 @@ function createSearch(review){
     if(!matches.length)el('cards').append(node('p','No hay coincidencias. Amplía tu presupuesto o limpia los filtros.'));
     for(const {id,details:d} of matches){
       const card=node('article','');card.className='search-card';
-      const a=link('','?id='+encodeURIComponent(id));const copy=node('div','');copy.className='card-copy';
+      const a=link('','?id='+encodeURIComponent(id)+'&origen=Buscador');const copy=node('div','');copy.className='card-copy';
       copy.append(node('p',d.operation+' · '+d.type),node('strong',cost(d)),node('h3',d.title),node('p',d.area+' · '+d.town+(d.beds==null?'':' · '+d.beds+' rec.')));
       a.append(picture(id,0),copy);const label=node('label',''),cb=document.createElement('input');cb.type='checkbox';cb.value=id;
       cb.onchange=()=>{if(cb.checked)chosen.add(id);else chosen.delete(id);updateSelection();};
@@ -65,7 +65,7 @@ function createSearch(review){
     if(pair.length!==2||pair.some(x=>!x))return;
     const table=document.createElement('table'),head=table.createTHead().insertRow();head.append(node('th',''));
     for(const r of pair){
-      const th=node('th',''),a=link(r.details.title,'?id='+encodeURIComponent(r.id));
+      const th=node('th',''),a=link(r.details.title,'?id='+encodeURIComponent(r.id)+'&origen=Buscador');
       a.onclick=()=>el('comparison').close();th.append(picture(r.id,0),a);head.append(th);
     }
     const body=table.createTBody();

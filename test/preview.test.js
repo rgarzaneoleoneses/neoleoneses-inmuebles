@@ -67,3 +67,26 @@ test('F04 preview tiene aviso D−7 y venta vencida en cuenta ficticia',async()=
   assert.equal(items.find(x=>x.details.operation==='Renta').reminder,true);
   assert.equal(items.find(x=>x.details.operation==='Venta').state,'pausado');
 });
+
+test('E02: solicitud, interacción y confirmación ficticia se cuentan por separado y por cuenta',async()=>{
+  const source=readFileSync(new URL('../preview/model.js',import.meta.url),'utf8');
+  const storage=new Map(),localStorage={getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)};
+  const createReview=runInNewContext(source+'\ncreateReview',{localStorage,structuredClone,crypto:{randomUUID},Intl,Date});
+  const review=createReview([],['Monterrey']);
+  const login=async email=>{await review.api('code',{email});await review.api('login',{email,code:'12345678'});};
+  await login('a@example.invalid');await review.api('profile',{name:'Cuenta A',kind:'Asesor',phone:'8100000001'});
+  const {id}=await review.api('save',{title:'Casa ficticia',town:'Monterrey',area:'Centro',type:'Casa',operation:'Venta',price:1,description:'Prueba',photos:['data:image/png;base64,AAAA'],state:'publicado'});
+  review.recordView(id,'Instagram');
+  const request=randomUUID(),lead={name:'Visitante ficticio',phone:'8100000002',email:'',consent:true,action:'whatsapp',request,source:'Instagram'};
+  await review.api('lead',lead,{id});await review.api('lead',lead,{id});
+  let events=review.metrics();assert.deepEqual(Array.from(events,e=>e.type),['contact_request','listing_view']);
+  assert.ok(events.every(e=>!('name' in e)&&!('phone' in e)&&!('email' in e)));
+  review.recordInteraction('whatsapp_click',request);review.recordInteraction('whatsapp_click',request);
+  events=review.metrics();assert.equal(events.filter(e=>e.type==='whatsapp_click').length,1);
+  assert.equal(events.filter(e=>e.type==='conversation_received').length,0);
+  await login('b@example.invalid');assert.equal(review.metrics().length,0);
+  await assert.rejects(review.api('confirmConversation',{request,evidence:'Confirmación ficticia del anunciante'}),/no disponible/);
+  await login('a@example.invalid');await review.api('confirmConversation',{request,evidence:'Confirmación ficticia del anunciante'});
+  await review.api('confirmConversation',{request,evidence:'Confirmación ficticia del anunciante'});
+  assert.equal(review.metrics().filter(e=>e.type==='conversation_received').length,1);
+});

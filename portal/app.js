@@ -13,6 +13,12 @@ async function api(op,body,extra){
   if(!response.ok)throw Object.assign(new Error(data.error||'No se pudo completar.'),{status:response.status});
   return data;
 }
+async function importApi(method){
+  const response=await fetch('/api/nocnok-import',method==='POST'?{method,headers:{'Content-Type':'application/json'},body:'{}'}:{});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||'No se pudo avanzar la importación.');
+  return data;
+}
 function notice(s){el('notice').textContent=s;}
 function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
 function link(label,href){const a=node('a',label);a.href=review&&href.startsWith('?')?'#'+href.slice(1):href;return a;}
@@ -87,6 +93,26 @@ async function dashboard(){
   show('account');show('dashboard');show('access',false);show('login',false);
   for(const key of ['name','kind','phone'])el('profile').elements[key].value=a[key];
   el('verification').textContent=a.verified?(review?'WhatsApp de prueba guardado.':'WhatsApp verificado.'):a.phone?'WhatsApp pendiente de verificación por el equipo del portal. Puedes guardar borradores.':'Registra el WhatsApp donde recibirás las consultas.';
+  if(!review && a.email==='admin@rednorte.com.mx'){
+    let box=el('nocnokImport');if(!box){box=node('section','');box.id='nocnokImport';el('profile').after(box);}
+    const progress=await importApi('GET');
+    const button=node('button','Traer inmuebles desde NocNok');button.type='button';button.disabled=!a.verified||!progress.remaining;
+    button.onclick=()=>perform(async()=>{
+      button.disabled=true;
+      try{
+        let stalled=0,last=-1,current=progress;
+        while(current.remaining && stalled<2){
+          current=await importApi('POST');
+          const done=current.imported+current.skipped;
+          box.querySelector('p').textContent=`${done} de ${current.total} códigos revisados · ${current.imported} importados · ${current.skipped} excluidos.`;
+          stalled=done===last?stalled+1:0;last=done;
+        }
+        notice(current.remaining?'La importación se detuvo temporalmente. Puedes reanudarla con el mismo botón.':'Importación terminada. Revisa los inmuebles publicados.');
+        await dashboard();
+      }finally{button.disabled=false;}
+    });
+    box.replaceChildren(node('h2','Inventario de Rednorte'),node('p',`${progress.imported+progress.skipped} de ${progress.total} códigos revisados · ${progress.imported} importados · ${progress.skipped} excluidos.`),button);
+  }
   if(review){
     let inbox=el('reviewInbox');
     if(!inbox){inbox=node('section','');inbox.id='reviewInbox';el('dashboard').append(inbox);}

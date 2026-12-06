@@ -21,7 +21,9 @@ export const handlerFor = (getService) => async function handler(req,res){
   }catch(e){
     // Leave credentials and query parameters out of logs while retaining the
     // database/network error code needed to diagnose production failures.
-    console.error('portal.error', {op:new URL(req.url,'https://portal.invalid').searchParams.get('op'),code:e.code||e.cause?.code||null,name:e.name,status:e.status||500});
+    let dbHost='invalid-url';
+    try{dbHost=new URL(process.env.DATABASE_URL).hostname;}catch{}
+    console.error('portal.error', {op:new URL(req.url,'https://portal.invalid').searchParams.get('op'),code:e.code||e.cause?.code||null,name:e.name,status:e.status||500,dbHost});
     res.status(e.status||500).json({error:e.status?e.message:'No se pudo completar la operación. Intenta de nuevo.'});
   }
 }

@@ -1,0 +1,19 @@
+{
+  "name": "neoleoneses-inmuebles",
+  "version": "1.0.0",
+  "description": "Tu lugar en Nuevo León. **Versión base: 0.8.9** · 24 de noviembre de 2026.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "node scripts/build.js"
+  },
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "nodemailer": "^10.6.1",
+    "pg": "^8.23.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}

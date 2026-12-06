@@ -1,0 +1,57 @@
+[
+  {
+    "id": "NN-GXE210",
+    "title": "Departamento en Renta en Centro, Monterrey, Nuevo León",
+    "town": "Monterrey",
+    "area": "Centro",
+    "type": "Departamento",
+    "operation": "Renta",
+    "price": 16200,
+    "beds": 1,
+    "size": 30
+  },
+  {
+    "id": "NN-GXE220",
+    "title": "Departamento en Renta en Centro, Monterrey, Nuevo León",
+    "town": "Monterrey",
+    "area": "Centro",
+    "type": "Departamento",
+    "operation": "Renta",
+    "price": 19200,
+    "beds": 1,
+    "size": 30
+  },
+  {
+    "id": "NN-GZD346",
+    "title": "Casa en Renta en Lombardía Residencial, Apodaca, Nuevo León",
+    "town": "Apodaca",
+    "area": "Lombardía Residencial",
+    "type": "Casa",
+    "operation": "Renta",
+    "price": 17500,
+    "beds": 3,
+    "size": 132
+  },
+  {
+    "id": "NN-GXO711",
+    "title": "Casa en Venta en Privada los Franciscanos, Santiago, Nuevo León",
+    "town": "Santiago",
+    "area": "Privada los Franciscanos",
+    "type": "Casa",
+    "operation": "Venta",
+    "price": 10000000,
+    "beds": 3,
+    "size": 242
+  },
+  {
+    "id": "NN-GUQ571",
+    "title": "Departamento en Venta en Living San Nicolás, San Nicolás de los Garza, Nuevo León",
+    "town": "San Nicolás de los Garza",
+    "area": "Living San Nicolás",
+    "type": "Departamento",
+    "operation": "Venta",
+    "price": 4300000,
+    "beds": 3,
+    "size": 211
+  }
+]

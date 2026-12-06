@@ -17,12 +17,6 @@
       ]
     }
   ],
-  "crons": [
-    {
-      "path": "/api/portal?op=retry",
-      "schedule": "0 12 * * *"
-    }
-  ],
   "functions": {
     "api/portal.js": {
       "includeFiles": "municipios-nl.json"

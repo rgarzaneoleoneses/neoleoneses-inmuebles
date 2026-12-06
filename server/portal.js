@@ -25,6 +25,7 @@ function phoneOf(s) {
 async function photosOf(values) {
   need(Array.isArray(values) && values.length <= 6,'Elige hasta seis fotos.');
   return Promise.all(values.map(async value => {
+    if (typeof value === 'string' && /^https:\/\/s3\.amazonaws\.com\/nocnok-img\/[\w./%-]+$/i.test(value)) return value;
     need(typeof value === 'string' && value.length <= 650000 && /^data:image\/(jpeg|png|webp);base64,/.test(value),'Foto no válida.');
     try {
       const bytes = Buffer.from(value.split(',')[1],'base64');
@@ -83,7 +84,19 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
         CASE WHEN $2 BETWEEN 0 AND 5 THEN l.photos->>$2 ELSE NULL END AS image
         FROM listings l JOIN accounts a ON a.id=l.owner WHERE l.id=$1 AND l.state='publicado' AND ${activeSql(3)} AND a.verified`,[id,op==='photo' && /^[0-5]$/.test(photo)?Number(photo):-1,monterreyDay(clock())]);
       need(l,'Esta propiedad ya no está disponible.',404);
-      if(op==='photo'){need(l.image,'Foto no disponible.',404);return {image:l.image};}
+      if(op==='photo'){
+        need(l.image,'Foto no disponible.',404);
+        if (/^https:\/\/s3\.amazonaws\.com\/nocnok-img\/[\w./%-]+$/i.test(l.image)) {
+          const response=await fetch(l.image,{signal:AbortSignal.timeout(8000),redirect:'error'});
+          need(response.ok && Number(response.headers.get('content-length')||0)<12000000,'Foto no disponible.',404);
+          const chunks=[];let size=0;
+          for await(const chunk of response.body){size+=chunk.length;need(size<12000000,'Foto no disponible.',404);chunks.push(chunk);}
+          const raw=Buffer.concat(chunks);
+          try{return {image:(await sharp(raw,{limitInputPixels:20000000}).resize({width:1280,height:1280,fit:'inside',withoutEnlargement:true}).webp({quality:76}).toBuffer()).toString('base64')};}
+          catch{need(false,'Foto no disponible.',404);}
+        }
+        return {image:l.image};
+      }
       if(op==='listing')return {id,details:l.details,count:l.count,name:l.name,kind:l.kind};
       const name=field(body.name,100),phone=phoneOf(body.phone),email=body.email?emailOf(body.email):null;
       need(name.length>=2 && body.consent===true && uuid(body.request) && ['whatsapp','telefono'].includes(body.action),'Completa nombre, celular y autorización.');
@@ -129,7 +142,7 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
       need(uuid(id),'Anuncio inválido.');
       const {rows:[item]}=await query('SELECT photos FROM listings WHERE id=$1 AND owner=$2',[id,a.id]);
       need(item,'Anuncio no disponible para esta cuenta.',404);
-      return item.photos.map(image=>'data:image/webp;base64,'+image);
+      return item.photos.map(image=>image.startsWith('https://')?image:'data:image/webp;base64,'+image);
     }
     if(op==='transition'){
       need(uuid(body.id)&&Number.isInteger(body.revision),'Anuncio inválido.');

@@ -76,7 +76,7 @@ export function service({db,mail,secret,clock=()=>new Date()}) {
     }
     if(op==='catalog'){
       const start=Number(offset); need(Number.isSafeInteger(start)&&start>=0,'Página inválida.');
-      return (await query(`SELECT l.id,l.details FROM listings l WHERE l.state='publicado' AND ${activeSql(2)} ORDER BY l.id LIMIT 24 OFFSET $1`,[start,monterreyDay(clock())])).rows;
+      return (await query(`SELECT l.id,l.details FROM listings l JOIN accounts a ON a.id=l.owner WHERE l.state='publicado' AND a.verified AND ${activeSql(2)} ORDER BY l.id LIMIT 24 OFFSET $1`,[start,monterreyDay(clock())])).rows;
     }
     if(['listing','photo','lead'].includes(op)){
       need(uuid(id),'Ficha no disponible.',404);

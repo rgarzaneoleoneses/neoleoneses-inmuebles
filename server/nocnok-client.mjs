@@ -42,10 +42,11 @@ export function createNocnokClient({ apiKey, fetchImpl = fetch } = {}) {
   }
 
   return {
-    async searchPublished({ pageNumber = 1, pageSize = 10 } = {}) {
+    async searchPublished({ operation, pageNumber = 1, pageSize = 10 } = {}) {
+      if (!['Sale', 'Rent'].includes(operation)) throw new RangeError('Select Sale or Rent');
       if (!Number.isInteger(pageNumber) || pageNumber < 1) throw new RangeError('Invalid pageNumber');
       if (!Number.isInteger(pageSize) || pageSize < 10 || pageSize > 100) throw new RangeError('Invalid pageSize');
-      const data = await request('/v1/sites/properties/search', { pageNumber, pageSize, sortBy: 'Code', sortDirection: 'Ascending' });
+      const data = await request('/v1/sites/properties/search', { operation, pageNumber, pageSize, sortBy: 'Code', sortDirection: 'Ascending' });
       if (!Array.isArray(data?.items) || !Number.isInteger(data?.totalItems)) {
         throw new NocnokError('Nocnok returned an invalid property page', 200);
       }

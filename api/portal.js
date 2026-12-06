@@ -18,7 +18,12 @@ export const handlerFor = (getService) => async function handler(req,res){
     }
     if(result.image){res.setHeader('Content-Type','image/webp');return res.end(Buffer.from(result.image,'base64'));}
     res.json(result);
-  }catch(e){res.status(e.status||500).json({error:e.status?e.message:'No se pudo completar la operación. Intenta de nuevo.'});}
+  }catch(e){
+    // Leave credentials and query parameters out of logs while retaining the
+    // database/network error code needed to diagnose production failures.
+    console.error('portal.error', {op:new URL(req.url,'https://portal.invalid').searchParams.get('op'),code:e.code||e.cause?.code||null,name:e.name,status:e.status||500});
+    res.status(e.status||500).json({error:e.status?e.message:'No se pudo completar la operación. Intenta de nuevo.'});
+  }
 }
 
 export default handlerFor(production);
